@@ -45,7 +45,9 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 | --- | --- |
 | Up / Down or k / j | Select a table/view |
 | Tab / Shift-Tab | Cycle detail sections |
-| 1 / 2 / 3 / 4 | Columns / Relations / Indexes / SQL |
+| 1 / 2 / 3 / 4 / 5 | Columns / Relations / Indexes / SQL / Architecture |
+| n / p | Next / previous relationship (Architecture) |
+| Enter | Navigate to the other table in the active relationship |
 | Page Up / Page Down or u / d | Scroll details |
 | Home / End | Top / bottom of details |
 | q / Ctrl+C | Quit |
@@ -59,6 +61,7 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 - Indexes, uniqueness, origin, partial indexes, expression markers, and key order.
 - Original CREATE statements, including CHECK constraints and view definitions.
 - JSON output for automation, plain-text report, and interactive terminal UI.
+- Navigable foreign-key architecture diagrams and Mermaid / Graphviz exports.
 
 Existing databases open with SQLite URI `mode=ro`. SchemaLens reads catalog
 metadata, not application rows. A WAL-mode file may require access to its
@@ -80,7 +83,6 @@ added in later versions.
 
 ## Roadmap
 
-- Mermaid and Graphviz entity-relationship diagrams
 - Schema comparison and migration review
 - Index and schema quality checks
 - MySQL and SQL Server adapters
@@ -160,3 +162,41 @@ PGHOST=/var/run/postgresql PGDATABASE=schemalens_demo PGSSLMODE=disable ./build/
 The fixture creates a new `shop` schema with four related tables, a view,
 identity columns, keys, constraints and indexes. Use a fresh disposable
 database; the script deliberately does not drop or overwrite existing objects.
+
+## Architecture diagrams (v0.3.0)
+
+Press **5** to open the Architecture tab. Each diagram shows the chosen
+foreign-key relationship between two table cards, with PK and FK badges.
+The arrow points from child (referencing table) to parent (referenced table).
+Use `n` and `p` to examine the selected table's connections, and Enter to
+focus the other table. Arrow keys still select tables; `u` and `d` scroll.
+The view stacks its cards in smaller terminal panes. It also handles
+self-references and shows targets outside the inspected schema as unavailable
+for navigation. Long key names can be inspected in the Columns or Relations tab.
+
+Export the complete inspected graph without opening the terminal UI:
+
+```sh
+./build/schemalens --demo --mermaid > architecture.mmd
+./build/schemalens --demo --dot > architecture.dot
+./build/schemalens --mermaid path/to/database.sqlite > architecture.mmd
+./build/schemalens --postgres --dot > architecture.dot
+```
+
+Mermaid source is a flowchart-style entity-relationship diagram; paste it into
+a Mermaid-enabled Markdown document or renderer. Graphviz is optional and
+only needed to render DOT files, not to run SchemaLens:
+
+```sh
+dot -Tsvg architecture.dot -o architecture.svg
+dot -Tpng architecture.dot -o architecture.png
+```
+
+Both formats include all inspected objects, badges for their declared PK/FK
+columns and one directed edge per declared foreign-key constraint. Composite
+foreign keys retain their column mappings in order. SQLite implicit target
+columns are resolved from the inspected primary key when available. References
+outside the inspected catalog are represented by placeholder nodes.
+These are logical dependency diagrams: cardinality, view lineage, inferred
+links and physical storage are not estimated. Exports can contain sensitive
+schema names; keep them private when the database is confidential.

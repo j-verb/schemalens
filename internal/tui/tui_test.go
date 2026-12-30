@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 	"github.com/j-verb/schemalens/internal/schema"
 )
 
@@ -35,5 +36,42 @@ func TestEmpty(t *testing.T) {
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	if !strings.Contains(m.View(), "No user tables") {
 		t.Fatal(m.View())
+	}
+}
+
+func TestArchitectureNavigationAndWidths(t *testing.T) {
+	d, err := schema.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m tea.Model = New(d)
+	key := func(s string) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}) }
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 35})
+	key("5")
+	if !strings.Contains(m.View(), "link 1/1") || !strings.Contains(m.View(), "orders") || !strings.Contains(m.View(), "customer_id") {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if m.(model).db.Tables[m.(model).cursor].Name != "orders" {
+		t.Fatal("Enter did not navigate")
+	}
+	if !strings.Contains(m.View(), "link 1/2") {
+		t.Fatal(m.View())
+	}
+	key("n")
+	if !strings.Contains(m.View(), "link 2/2") {
+		t.Fatal(m.View())
+	}
+	key("p")
+	if !strings.Contains(m.View(), "link 1/2") {
+		t.Fatal(m.View())
+	}
+	for _, w := range []int{32, 45, 60, 80, 110} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		for _, line := range strings.Split(m.View(), "\n") {
+			if lipgloss.Width(line) > w {
+				t.Fatalf("width %d overflow %d: %q", w, lipgloss.Width(line), line)
+			}
+		}
 	}
 }

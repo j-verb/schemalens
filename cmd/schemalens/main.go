@@ -11,11 +11,12 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/j-verb/schemalens/internal/architecture"
 	"github.com/j-verb/schemalens/internal/schema"
 	"github.com/j-verb/schemalens/internal/tui"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
@@ -32,9 +33,11 @@ func run(args []string, out, errOut io.Writer) error {
 	namespace := fs.String("schema", "", "limit PostgreSQL inspection to an exact schema name")
 	jsonOutput := fs.Bool("json", false, "export catalog as JSON")
 	textOutput := fs.Bool("text", false, "print a plain text architecture report")
+	mermaidOutput := fs.Bool("mermaid", false, "export an entity relationship diagram as Mermaid source")
+	dotOutput := fs.Bool("dot", false, "export an entity relationship diagram as Graphviz DOT")
 	showVersion := fs.Bool("version", false, "show version")
 	fs.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json] <database.sqlite>\n       schemalens [--text | --json] --demo\n       schemalens [--text | --json] --postgres [--schema public]\n       schemalens --version")
+		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json | --mermaid | --dot] <database.sqlite>\n       schemalens [--text | --json | --mermaid | --dot] --demo\n       schemalens [--text | --json | --mermaid | --dot] --postgres [--schema public]\n       schemalens --version")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -47,8 +50,14 @@ func run(args []string, out, errOut io.Writer) error {
 		_, err := fmt.Fprintln(out, "SchemaLens v"+version)
 		return err
 	}
-	if *textOutput && *jsonOutput {
-		return fmt.Errorf("choose either --text or --json")
+	outputs := 0
+	for _, on := range []bool{*textOutput, *jsonOutput, *mermaidOutput, *dotOutput} {
+		if on {
+			outputs++
+		}
+	}
+	if outputs > 1 {
+		return fmt.Errorf("choose one of --text, --json, --mermaid or --dot")
 	}
 	if *namespace != "" && !*postgres {
 		return fmt.Errorf("--schema requires --postgres")
@@ -69,6 +78,14 @@ func run(args []string, out, errOut io.Writer) error {
 		db, err = (schema.SQLite{Path: fs.Arg(0)}).Inspect(ctx)
 	}
 	if err != nil {
+		return err
+	}
+	if *mermaidOutput {
+		_, err = fmt.Fprint(out, architecture.Mermaid(architecture.Build(db)))
+		return err
+	}
+	if *dotOutput {
+		_, err = fmt.Fprint(out, architecture.DOT(architecture.Build(db)))
 		return err
 	}
 	if *jsonOutput {

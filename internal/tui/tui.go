@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/j-verb/schemalens/internal/architecture"
 	"github.com/j-verb/schemalens/internal/schema"
 	"github.com/mattn/go-runewidth"
 )
@@ -20,12 +21,14 @@ var (
 
 type model struct {
 	db                         schema.Database
+	graph                      architecture.Graph
+	edge                       int
 	cursor, tab, width, height int
 	detail                     viewport.Model
 }
 
 func New(db schema.Database) tea.Model {
-	m := model{db: db, width: 80, height: 24, detail: viewport.New(56, 15)}
+	m := model{db: db, graph: architecture.Build(db), width: 80, height: 24, detail: viewport.New(56, 15)}
 	m.refresh(true)
 	return m
 }
@@ -38,7 +41,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.refresh(false)
 	case tea.KeyMsg:
-		oldCursor, oldTab := m.cursor, m.tab
+		oldCursor, oldTab, oldEdge := m.cursor, m.tab, m.edge
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
@@ -51,11 +54,28 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor++
 			}
 		case "tab", "right", "l":
-			m.tab = (m.tab + 1) % 4
+			m.tab = (m.tab + 1) % 5
 		case "shift+tab", "left", "h":
-			m.tab = (m.tab + 3) % 4
-		case "1", "2", "3", "4":
+			m.tab = (m.tab + 4) % 5
+		case "1", "2", "3", "4", "5":
 			m.tab = int(msg.String()[0] - '1')
+		case "n", "p", "enter":
+			if m.tab == 4 {
+				links := m.graph.Adjacent(m.cursor)
+				if len(links) > 0 {
+					switch msg.String() {
+					case "n":
+						m.edge = (m.edge + 1) % len(links)
+					case "p":
+						m.edge = (m.edge + len(links) - 1) % len(links)
+					case "enter":
+						other := m.graph.Nodes[m.graph.Edges[links[m.edge]].Other(m.cursor)]
+						if other.TableIndex >= 0 {
+							m.cursor = other.TableIndex
+						}
+					}
+				}
+			}
 		case "pgup", "u":
 			m.detail.HalfViewUp()
 		case "pgdown", "d":
@@ -66,6 +86,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.detail.GotoBottom()
 		}
 		if oldCursor != m.cursor || oldTab != m.tab {
+			m.edge = 0
+		}
+		if oldCursor != m.cursor || oldTab != m.tab || oldEdge != m.edge {
 			m.refresh(true)
 		}
 	}
@@ -91,6 +114,13 @@ func (m *model) refresh(reset bool) {
 	}
 	m.detail.Width = max(1, w)
 	m.detail.Height = max(1, h)
+	if m.tab == 4 && len(m.db.Tables) > 0 && m.detail.Width >= 12 {
+		m.detail.SetContent(m.architectureView(m.detail.Width))
+		if reset {
+			m.detail.GotoTop()
+		}
+		return
+	}
 	content := "No user tables or views found."
 	if len(m.db.Tables) > 0 {
 		t := m.db.Tables[m.cursor]
@@ -177,9 +207,12 @@ func (m model) View() string {
 	cut := func(s string) string { return runewidth.Truncate(s, m.width-1, "…") }
 	header := accent.Render(cut("SCHEMALENS  ·  " + schema.OneLine(m.db.Engine) + "  ·  " + schema.OneLine(m.db.Name) + "  ·  READ ONLY"))
 	summary := muted.Render(cut(schema.Summary(m.db)))
-	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL"}
-	if m.width < 48 {
-		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL"}
+	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL", "5 Architecture"}
+	if m.width < 62 {
+		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL", "5 Arch"}
+	}
+	if m.width < 40 {
+		names = []string{"1 C", "2 R", "3 I", "4 Q", "5 A"}
 	}
 	for i := range names {
 		if i == m.tab {
@@ -195,6 +228,10 @@ func (m model) View() string {
 	} else {
 		body = lipgloss.JoinHorizontal(lipgloss.Top, m.list(), "  ", body)
 	}
-	footer := muted.Render(cut(fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%", int(m.detail.ScrollPercent()*100))))
+	footerText := fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%", int(m.detail.ScrollPercent()*100))
+	if m.tab == 4 {
+		footerText = "n/p links  Enter open  ↑↓ tables  u/d scroll  q quit"
+	}
+	footer := muted.Render(cut(footerText))
 	return strings.Join([]string{header, summary, tabs, "", body, "", footer}, "\n")
 }

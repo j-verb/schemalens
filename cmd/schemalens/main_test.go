@@ -52,3 +52,19 @@ func TestPostgresFlagValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagramExports(t *testing.T) {
+	for _, tc := range []struct{ flag, want string }{{"--mermaid", "flowchart LR"}, {"--dot", "digraph SchemaLens"}} {
+		var out, errOut bytes.Buffer
+		if err := run([]string{"--demo", tc.flag}, &out, &errOut); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), tc.want) || !strings.Contains(out.String(), "customer_id") {
+			t.Fatal(out.String())
+		}
+	}
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--demo", "--mermaid", "--dot"}, &out, &errOut); err == nil {
+		t.Fatal("expected conflicting output error")
+	}
+}
