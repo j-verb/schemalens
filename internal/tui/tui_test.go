@@ -75,3 +75,34 @@ func TestArchitectureNavigationAndWidths(t *testing.T) {
 		}
 	}
 }
+
+func TestAnalysisScopeAndWidths(t *testing.T) {
+	d, err := schema.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(d)
+	key := func(s string) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}) }
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 110, Height: 35})
+	key("6")
+	if !strings.Contains(m.View(), "Analysis · customers") || !strings.Contains(m.View(), "No findings") {
+		t.Fatal(m.View())
+	}
+	key("a")
+	if !strings.Contains(m.View(), "Analysis · All objects") || !strings.Contains(m.View(), "Foreign-key index candidate") {
+		t.Fatal(m.View())
+	}
+	for _, w := range []int{32, 45, 52, 65, 80, 110} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 30})
+		for _, line := range strings.Split(m.View(), "\n") {
+			if lipgloss.Width(line) > w {
+				t.Fatalf("width %d overflow: %q", w, line)
+			}
+		}
+	}
+	key("a")
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
+	if !strings.Contains(m.View(), "order_items") || !strings.Contains(m.View(), "Foreign-key index candidate") {
+		t.Fatal(m.View())
+	}
+}

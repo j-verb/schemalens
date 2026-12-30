@@ -45,7 +45,8 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 | --- | --- |
 | Up / Down or k / j | Select a table/view |
 | Tab / Shift-Tab | Cycle detail sections |
-| 1 / 2 / 3 / 4 / 5 | Columns / Relations / Indexes / SQL / Architecture |
+| 1 / 2 / 3 / 4 / 5 / 6 | Columns / Relations / Indexes / SQL / Architecture / Analysis |
+| a | Toggle current table / database-wide findings (Analysis) |
 | n / p | Next / previous relationship (Architecture) |
 | Enter | Navigate to the other table in the active relationship |
 | Page Up / Page Down or u / d | Scroll details |
@@ -62,6 +63,7 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 - Original CREATE statements, including CHECK constraints and view definitions.
 - JSON output for automation, plain-text report, and interactive terminal UI.
 - Navigable foreign-key architecture diagrams and Mermaid / Graphviz exports.
+- Metadata-only design and index review findings with optional candidate index SQL.
 
 Existing databases open with SQLite URI `mode=ro`. SchemaLens reads catalog
 metadata, not application rows. A WAL-mode file may require access to its
@@ -84,7 +86,6 @@ added in later versions.
 ## Roadmap
 
 - Schema comparison and migration review
-- Index and schema quality checks
 - MySQL and SQL Server adapters
 
 ## PostgreSQL (v0.2.0)
@@ -200,3 +201,42 @@ outside the inspected catalog are represented by placeholder nodes.
 These are logical dependency diagrams: cardinality, view lineage, inferred
 links and physical storage are not estimated. Exports can contain sensitive
 schema names; keep them private when the database is confidential.
+
+## Schema analysis (v0.4.0)
+
+Press **6** for the Analysis tab and **a** to toggle between the selected
+table and all inspected objects. Use Up/Down to select tables and u/d to
+scroll. Findings are grouped into review and informational categories.
+
+```sh
+./build/schemalens --demo --analyze
+./build/schemalens --analyze path/to/database.sqlite
+./build/schemalens --postgres --analyze
+./build/schemalens --demo --analyze-json > analysis.json
+```
+
+The demo flags the `order_items.product_id` foreign key as a candidate for
+an index; the composite primary key already covers `order_id` as a leading
+column. The analyzer also identifies:
+
+- Ordinary or partitioned tables without a declared primary key.
+- Foreign keys without a potential full, valid B-tree leading-key match
+  (all composite referencing columns must form the leading set, in any order).
+  SQLite's implicit INTEGER PRIMARY KEY rowid is also considered.
+- Invalid PostgreSQL indexes.
+- Possible overlapping nonunique index keys, including equal keys and ordered
+  prefixes. This is informational, **not** a recommendation to drop an index.
+- Referenced objects outside the inspected catalog.
+
+Partial, invalid, expression-leading and non-B-tree indexes are not treated
+as full foreign-key coverage. A matching index is only a potential match:
+collations, operator classes, workloads and other properties can affect use.
+The overlap rule compares simple non-partial key columns and directions,
+not full semantic equivalence (for example INCLUDE columns may differ).
+
+Reports are derived only from the read-only catalog snapshot. No rows,
+query plans, workload statistics or table sizes are examined. The candidate
+CREATE INDEX statements are suggestions for review and are never executed
+by SchemaLens. Verify permissions, name collisions, query plans and the cost
+of maintenance/locking before running any candidate manually. No findings
+does not imply an optimal or healthy database design.

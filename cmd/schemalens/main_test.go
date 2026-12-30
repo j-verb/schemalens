@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/j-verb/schemalens/internal/analysis"
 	"github.com/j-verb/schemalens/internal/schema"
 )
 
@@ -65,6 +66,30 @@ func TestDiagramExports(t *testing.T) {
 	}
 	var out, errOut bytes.Buffer
 	if err := run([]string{"--demo", "--mermaid", "--dot"}, &out, &errOut); err == nil {
+		t.Fatal("expected conflicting output error")
+	}
+}
+
+func TestAnalysisOutputs(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--demo", "--analyze"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Foreign-key index candidate") || !strings.Contains(out.String(), "product_id") {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	if err := run([]string{"--demo", "--analyze-json"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	var report analysis.Report
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.ReviewCount != 1 || report.Findings[0].Table != "order_items" {
+		t.Fatalf("%+v", report)
+	}
+	if err := run([]string{"--demo", "--analyze", "--dot"}, &out, &errOut); err == nil {
 		t.Fatal("expected conflicting output error")
 	}
 }

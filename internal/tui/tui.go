@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/j-verb/schemalens/internal/analysis"
 	"github.com/j-verb/schemalens/internal/architecture"
 	"github.com/j-verb/schemalens/internal/schema"
 	"github.com/mattn/go-runewidth"
@@ -22,13 +23,15 @@ var (
 type model struct {
 	db                         schema.Database
 	graph                      architecture.Graph
+	review                     analysis.Report
+	allFindings                bool
 	edge                       int
 	cursor, tab, width, height int
 	detail                     viewport.Model
 }
 
 func New(db schema.Database) tea.Model {
-	m := model{db: db, graph: architecture.Build(db), width: 80, height: 24, detail: viewport.New(56, 15)}
+	m := model{db: db, graph: architecture.Build(db), review: analysis.Inspect(db), width: 80, height: 24, detail: viewport.New(56, 15)}
 	m.refresh(true)
 	return m
 }
@@ -41,7 +44,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.refresh(false)
 	case tea.KeyMsg:
-		oldCursor, oldTab, oldEdge := m.cursor, m.tab, m.edge
+		oldCursor, oldTab, oldEdge, oldScope := m.cursor, m.tab, m.edge, m.allFindings
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
@@ -54,10 +57,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.cursor++
 			}
 		case "tab", "right", "l":
-			m.tab = (m.tab + 1) % 5
+			m.tab = (m.tab + 1) % 6
 		case "shift+tab", "left", "h":
-			m.tab = (m.tab + 4) % 5
-		case "1", "2", "3", "4", "5":
+			m.tab = (m.tab + 5) % 6
+		case "1", "2", "3", "4", "5", "6":
 			m.tab = int(msg.String()[0] - '1')
 		case "n", "p", "enter":
 			if m.tab == 4 {
@@ -76,6 +79,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					}
 				}
 			}
+		case "a":
+			if m.tab == 5 {
+				m.allFindings = !m.allFindings
+			}
 		case "pgup", "u":
 			m.detail.HalfViewUp()
 		case "pgdown", "d":
@@ -88,7 +95,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if oldCursor != m.cursor || oldTab != m.tab {
 			m.edge = 0
 		}
-		if oldCursor != m.cursor || oldTab != m.tab || oldEdge != m.edge {
+		if oldCursor != m.cursor || oldTab != m.tab || oldEdge != m.edge || oldScope != m.allFindings {
 			m.refresh(true)
 		}
 	}
@@ -114,6 +121,13 @@ func (m *model) refresh(reset bool) {
 	}
 	m.detail.Width = max(1, w)
 	m.detail.Height = max(1, h)
+	if m.tab == 5 {
+		m.detail.SetContent(m.analysisView(m.detail.Width))
+		if reset {
+			m.detail.GotoTop()
+		}
+		return
+	}
 	if m.tab == 4 && len(m.db.Tables) > 0 && m.detail.Width >= 12 {
 		m.detail.SetContent(m.architectureView(m.detail.Width))
 		if reset {
@@ -207,12 +221,12 @@ func (m model) View() string {
 	cut := func(s string) string { return runewidth.Truncate(s, m.width-1, "…") }
 	header := accent.Render(cut("SCHEMALENS  ·  " + schema.OneLine(m.db.Engine) + "  ·  " + schema.OneLine(m.db.Name) + "  ·  READ ONLY"))
 	summary := muted.Render(cut(schema.Summary(m.db)))
-	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL", "5 Architecture"}
-	if m.width < 62 {
-		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL", "5 Arch"}
+	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL", "5 Architecture", "6 Analysis"}
+	if m.width < 73 {
+		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL", "5 Arch", "6 Analyze"}
 	}
-	if m.width < 40 {
-		names = []string{"1 C", "2 R", "3 I", "4 Q", "5 A"}
+	if m.width < 51 {
+		names = []string{"1 C", "2 R", "3 I", "4 Q", "5 A", "6 R"}
 	}
 	for i := range names {
 		if i == m.tab {
@@ -231,6 +245,9 @@ func (m model) View() string {
 	footerText := fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%", int(m.detail.ScrollPercent()*100))
 	if m.tab == 4 {
 		footerText = "n/p links  Enter open  ↑↓ tables  u/d scroll  q quit"
+	}
+	if m.tab == 5 {
+		footerText = "a scope  ↑↓ tables  u/d scroll  Tab sections  q quit"
 	}
 	footer := muted.Render(cut(footerText))
 	return strings.Join([]string{header, summary, tabs, "", body, "", footer}, "\n")

@@ -11,12 +11,13 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/j-verb/schemalens/internal/analysis"
 	"github.com/j-verb/schemalens/internal/architecture"
 	"github.com/j-verb/schemalens/internal/schema"
 	"github.com/j-verb/schemalens/internal/tui"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
@@ -35,9 +36,11 @@ func run(args []string, out, errOut io.Writer) error {
 	textOutput := fs.Bool("text", false, "print a plain text architecture report")
 	mermaidOutput := fs.Bool("mermaid", false, "export an entity relationship diagram as Mermaid source")
 	dotOutput := fs.Bool("dot", false, "export an entity relationship diagram as Graphviz DOT")
+	analyze := fs.Bool("analyze", false, "print metadata-only schema and index review findings")
+	analyzeJSON := fs.Bool("analyze-json", false, "export analysis findings as JSON")
 	showVersion := fs.Bool("version", false, "show version")
 	fs.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json | --mermaid | --dot] <database.sqlite>\n       schemalens [--text | --json | --mermaid | --dot] --demo\n       schemalens [--text | --json | --mermaid | --dot] --postgres [--schema public]\n       schemalens --version")
+		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] <database.sqlite>\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --demo\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --postgres [--schema public]\n       schemalens --version")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -51,13 +54,13 @@ func run(args []string, out, errOut io.Writer) error {
 		return err
 	}
 	outputs := 0
-	for _, on := range []bool{*textOutput, *jsonOutput, *mermaidOutput, *dotOutput} {
+	for _, on := range []bool{*textOutput, *jsonOutput, *mermaidOutput, *dotOutput, *analyze, *analyzeJSON} {
 		if on {
 			outputs++
 		}
 	}
 	if outputs > 1 {
-		return fmt.Errorf("choose one of --text, --json, --mermaid or --dot")
+		return fmt.Errorf("choose one output mode: --text, --json, --mermaid, --dot, --analyze or --analyze-json")
 	}
 	if *namespace != "" && !*postgres {
 		return fmt.Errorf("--schema requires --postgres")
@@ -78,6 +81,16 @@ func run(args []string, out, errOut io.Writer) error {
 		db, err = (schema.SQLite{Path: fs.Arg(0)}).Inspect(ctx)
 	}
 	if err != nil {
+		return err
+	}
+	if *analyze || *analyzeJSON {
+		report := analysis.Inspect(db)
+		if *analyzeJSON {
+			enc := json.NewEncoder(out)
+			enc.SetIndent("", "  ")
+			return enc.Encode(report)
+		}
+		_, err = fmt.Fprint(out, analysis.Text(report))
 		return err
 	}
 	if *mermaidOutput {
