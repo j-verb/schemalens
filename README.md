@@ -1,7 +1,8 @@
 # SchemaLens
 
-A read-only terminal explorer for relational database architecture. Inspect a
-SQLite file without querying its application rows or changing its schema.
+A read-only terminal explorer for relational database architecture. Inspect
+SQLite files and PostgreSQL databases without querying their application rows
+or changing their schemas.
 
 ## Build
 
@@ -66,7 +67,7 @@ read-only access depending on SQLite and filesystem conditions.
 
 ## Limitations
 
-SQLite only for v0.1.0. The report covers logical schema in the main database,
+The report covers logical schema (the main database for SQLite),
 not physical storage, query plans, trigger dependencies, view lineage, or
 relationships without declared foreign keys. Nullability flags reflect the
 declared NOT NULL metadata; SQLite can impose additional rules on primary
@@ -74,13 +75,88 @@ keys. CHECK constraints and index expressions are shown in SQL rather than
 parsed into separate structured fields. Invalid view definitions may cause
 inspection to fail. No credentials are collected or stored.
 
-The catalog adapter is separate from the interface so PostgreSQL and other
-engines can be added in later versions.
+The catalog adapters are separate from the interface so other engines can be
+added in later versions.
 
 ## Roadmap
 
-- PostgreSQL adapter using system catalogs
 - Mermaid and Graphviz entity-relationship diagrams
 - Schema comparison and migration review
 - Index and schema quality checks
 - MySQL and SQL Server adapters
+
+## PostgreSQL (v0.2.0)
+
+PostgreSQL 12+ is supported alongside SQLite. The same TUI, text report and
+JSON export work with PostgreSQL system catalogs. Connect using the standard
+`PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` and `PGSSLMODE` environment
+variables. No connection string or password is accepted as a command-line
+argument. Use a dedicated minimally privileged account and a protected
+`~/.pgpass` (mode 0600), or enter the password into an environment variable
+for a short-lived shell session without putting it in shell history.
+
+For a local Ubuntu PostgreSQL instance using the Unix socket and peer
+authentication, assuming your Linux user has a corresponding database role:
+
+```sh
+PGHOST=/var/run/postgresql PGDATABASE=mydb PGSSLMODE=disable ./build/schemalens --postgres
+```
+
+For a remote connection, configure a trusted CA certificate via
+`PGSSLROOTCERT` and use certificate and hostname verification:
+
+```sh
+PGHOST=db.example.org PGPORT=5432 PGDATABASE=mydb PGUSER=reader PGSSLMODE=verify-full ./build/schemalens --postgres
+```
+
+Once the connection environment is configured:
+
+```sh
+./build/schemalens --postgres --schema public
+./build/schemalens --postgres --text
+./build/schemalens --postgres --json > schema.json
+```
+
+The default scans non-system schemas for which the role has USAGE; `--schema`
+limits the results to one exact schema name. This is catalog visibility, not
+a guarantee that the role can read application rows. Cross-schema foreign
+key targets are shown even if they lie outside the selected schema. All
+objects use schema-qualified names to avoid collisions.
+
+PostgreSQL metadata includes ordinary, partitioned and foreign tables, views
+and materialized views, identity/generated columns, declared nullability,
+composite primary and foreign keys, constraint definitions, index methods,
+expression and partial indexes, and index validity. The SQL tab displays
+server-deparsed constraints or view queries, not complete CREATE TABLE
+statements. Index definitions are available in the Indexes tab. Index INCLUDE
+columns are visible in the original index definition, rather than the key
+column list. Inherited/partition constraints may also appear on child tables.
+
+Every inspection uses a repeatable-read, read-only transaction and catalog
+queries. This is not a substitute for a least-privilege database login.
+SchemaLens does not run application SQL or save credentials.
+
+### PostgreSQL integration tests
+
+Run against a disposable PostgreSQL database where the test role may create
+schemas. Unlike normal SchemaLens inspection, the test creates and drops its
+own uniquely named fixture schemas.
+
+```sh
+SCHEMALENS_PG_TEST=1 go test ./internal/schema -run TestPostgresIntegration -v
+```
+
+### Try a sample database
+
+If PostgreSQL is installed and your local Linux user has a corresponding
+PostgreSQL role allowed to create databases, run:
+
+```sh
+createdb schemalens_demo
+psql -v ON_ERROR_STOP=1 -d schemalens_demo -f examples/postgres_demo.sql
+PGHOST=/var/run/postgresql PGDATABASE=schemalens_demo PGSSLMODE=disable ./build/schemalens --postgres --schema shop
+```
+
+The fixture creates a new `shop` schema with four related tables, a view,
+identity columns, keys, constraints and indexes. Use a fresh disposable
+database; the script deliberately does not drop or overwrite existing objects.

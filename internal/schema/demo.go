@@ -35,9 +35,13 @@ FROM orders AS o JOIN customers AS c ON c.customer_id = o.customer_id;
 
 func Demo(ctx context.Context) (Database, error) {
 	db, err := sql.Open("sqlite", ":memory:")
-	if err != nil { return Database{}, err }
+	if err != nil {
+		return Database{}, err
+	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if _, err = db.ExecContext(ctx, DemoSQL); err != nil { return Database{}, err }
+	if _, err = db.ExecContext(ctx, DemoSQL); err != nil {
+		return Database{}, err
+	}
 	return InspectSQLite(ctx, db, "demo (in memory)")
 }

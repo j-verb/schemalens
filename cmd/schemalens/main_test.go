@@ -10,20 +10,45 @@ import (
 )
 
 func TestDemoJSON(t *testing.T) {
-	var out,errOut bytes.Buffer
-	if err:=run([]string{"--demo","--json"},&out,&errOut); err!=nil { t.Fatal(err) }
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--demo", "--json"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
 	var d schema.Database
-	if err:=json.Unmarshal(out.Bytes(),&d); err!=nil { t.Fatal(err) }
-	if len(d.Tables)!=5 { t.Fatalf("unexpected objects: %d",len(d.Tables)) }
+	if err := json.Unmarshal(out.Bytes(), &d); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Tables) != 5 {
+		t.Fatalf("unexpected objects: %d", len(d.Tables))
+	}
 }
 
 func TestDemoText(t *testing.T) {
-	var out,errOut bytes.Buffer
-	if err:=run([]string{"--demo","--text"},&out,&errOut); err!=nil { t.Fatal(err) }
-	if !strings.Contains(out.String(),"orders.customer_id → customers.customer_id") { t.Fatal(out.String()) }
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--demo", "--text"}, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "orders.customer_id → customers.customer_id") {
+		t.Fatal(out.String())
+	}
 }
 
 func TestConflictingFlags(t *testing.T) {
-	var out,errOut bytes.Buffer
-	if err:=run([]string{"--demo","--text","--json"},&out,&errOut); err==nil { t.Fatal("expected error") }
+	var out, errOut bytes.Buffer
+	if err := run([]string{"--demo", "--text", "--json"}, &out, &errOut); err == nil {
+		t.Fatal("expected error")
+	}
+}
+
+func TestPostgresFlagValidation(t *testing.T) {
+	for _, args := range [][]string{
+		{"--demo", "--postgres"},
+		{"--postgres", "other.sqlite"},
+		{"--schema", "public", "--demo"},
+	} {
+		var out, errOut bytes.Buffer
+		if err := run(args, &out, &errOut); err == nil {
+			t.Errorf("expected validation error for %v", args)
+		}
+	}
 }

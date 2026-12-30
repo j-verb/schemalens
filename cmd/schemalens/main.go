@@ -15,54 +15,77 @@ import (
 	"github.com/j-verb/schemalens/internal/tui"
 )
 
-const version="0.1.0"
+const version = "0.2.0"
 
 func main() {
-	if err:=run(os.Args[1:],os.Stdout,os.Stderr); err!=nil {
-		fmt.Fprintln(os.Stderr,"schemalens:",schema.OneLine(err.Error()))
+	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "schemalens:", schema.OneLine(err.Error()))
 		os.Exit(1)
 	}
 }
 
 func run(args []string, out, errOut io.Writer) error {
-	fs:=flag.NewFlagSet("schemalens",flag.ContinueOnError)
+	fs := flag.NewFlagSet("schemalens", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	demo:=fs.Bool("demo",false,"inspect a built-in in-memory example")
-	jsonOutput:=fs.Bool("json",false,"export catalog as JSON")
-	textOutput:=fs.Bool("text",false,"print a plain text architecture report")
-	showVersion:=fs.Bool("version",false,"show version")
-	fs.Usage=func(){
-		fmt.Fprintln(errOut,"Usage: schemalens [--text | --json] <database.sqlite>\n       schemalens [--text | --json] --demo\n       schemalens --version")
+	demo := fs.Bool("demo", false, "inspect a built-in in-memory example")
+	postgres := fs.Bool("postgres", false, "inspect PostgreSQL using standard PG* environment variables")
+	namespace := fs.String("schema", "", "limit PostgreSQL inspection to an exact schema name")
+	jsonOutput := fs.Bool("json", false, "export catalog as JSON")
+	textOutput := fs.Bool("text", false, "print a plain text architecture report")
+	showVersion := fs.Bool("version", false, "show version")
+	fs.Usage = func() {
+		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json] <database.sqlite>\n       schemalens [--text | --json] --demo\n       schemalens [--text | --json] --postgres [--schema public]\n       schemalens --version")
 		fs.PrintDefaults()
 	}
-	if err:=fs.Parse(args); err!=nil { if err==flag.ErrHelp { return nil }; return err }
-	if *showVersion { _,err:=fmt.Fprintln(out,"SchemaLens v"+version); return err }
-	if *textOutput && *jsonOutput { return fmt.Errorf("choose either --text or --json") }
-	if (*demo && fs.NArg()!=0) || (!*demo && fs.NArg()!=1) {
-		fs.Usage()
-		return fmt.Errorf("provide one SQLite file or --demo")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return nil
+		}
+		return err
 	}
-	ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
+	if *showVersion {
+		_, err := fmt.Fprintln(out, "SchemaLens v"+version)
+		return err
+	}
+	if *textOutput && *jsonOutput {
+		return fmt.Errorf("choose either --text or --json")
+	}
+	if *namespace != "" && !*postgres {
+		return fmt.Errorf("--schema requires --postgres")
+	}
+	if (*demo && *postgres) || ((*demo || *postgres) && fs.NArg() != 0) || (!*demo && !*postgres && fs.NArg() != 1) {
+		fs.Usage()
+		return fmt.Errorf("provide one SQLite file, --demo, or --postgres")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	var db schema.Database
 	var err error
-	if *demo { db,err=schema.Demo(ctx) } else { db,err=(schema.SQLite{Path:fs.Arg(0)}).Inspect(ctx) }
-	if err!=nil { return err }
+	if *demo {
+		db, err = schema.Demo(ctx)
+	} else if *postgres {
+		db, err = (schema.Postgres{Schema: *namespace}).Inspect(ctx)
+	} else {
+		db, err = (schema.SQLite{Path: fs.Arg(0)}).Inspect(ctx)
+	}
+	if err != nil {
+		return err
+	}
 	if *jsonOutput {
-		enc:=json.NewEncoder(out)
-		enc.SetIndent("","  ")
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
 		return enc.Encode(db)
 	}
 	if *textOutput {
 		var b strings.Builder
-		fmt.Fprintf(&b,"SchemaLens · %s (%s)\n%s\n",schema.OneLine(db.Name),db.Engine,schema.Summary(db))
-		for _,t:=range db.Tables {
-			fmt.Fprintf(&b,"\n%s [%s]\n%s\nIndexes:\n%s\nSQL:\n%s\n",schema.OneLine(t.Name),t.Kind,schema.Columns(t),schema.Indexes(t),schema.SafeText(t.DDL))
+		fmt.Fprintf(&b, "SchemaLens · %s (%s)\n%s\n", schema.OneLine(db.Name), db.Engine, schema.Summary(db))
+		for _, t := range db.Tables {
+			fmt.Fprintf(&b, "\n%s [%s]\n%s\nIndexes:\n%s\nSQL:\n%s\n", schema.OneLine(t.Name), t.Kind, schema.Columns(t), schema.Indexes(t), schema.SafeText(t.DDL))
 		}
-		fmt.Fprintf(&b,"\nRelationships\n%s\n",schema.Relationships(db,""))
-		_,err=fmt.Fprint(out,b.String())
+		fmt.Fprintf(&b, "\nRelationships\n%s\n", schema.Relationships(db, ""))
+		_, err = fmt.Fprint(out, b.String())
 		return err
 	}
-	_,err=tea.NewProgram(tui.New(db),tea.WithAltScreen(),tea.WithOutput(out)).Run()
+	_, err = tea.NewProgram(tui.New(db), tea.WithAltScreen(), tea.WithOutput(out)).Run()
 	return err
 }

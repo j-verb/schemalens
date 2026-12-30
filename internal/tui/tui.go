@@ -8,24 +8,24 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/mattn/go-runewidth"
 	"github.com/j-verb/schemalens/internal/schema"
+	"github.com/mattn/go-runewidth"
 )
 
 var (
-	accent = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light:"#245C9C", Dark:"#91C5F4"}).Bold(true)
-	muted = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light:"#525B66",Dark:"#A0AAB8"})
+	accent   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#245C9C", Dark: "#91C5F4"}).Bold(true)
+	muted    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#525B66", Dark: "#A0AAB8"})
 	selected = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#285A86")).Bold(true)
 )
 
 type model struct {
-	db schema.Database
+	db                         schema.Database
 	cursor, tab, width, height int
-	detail viewport.Model
+	detail                     viewport.Model
 }
 
 func New(db schema.Database) tea.Model {
-	m := model{db:db,width:80,height:24,detail:viewport.New(56,15)}
+	m := model{db: db, width: 80, height: 24, detail: viewport.New(56, 15)}
 	m.refresh(true)
 	return m
 }
@@ -35,109 +35,166 @@ func (m model) Init() tea.Cmd { return nil }
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.width,m.height = msg.Width,msg.Height
+		m.width, m.height = msg.Width, msg.Height
 		m.refresh(false)
 	case tea.KeyMsg:
-		oldCursor, oldTab := m.cursor,m.tab
+		oldCursor, oldTab := m.cursor, m.tab
 		switch msg.String() {
-		case "q","ctrl+c": return m,tea.Quit
-		case "up","k":
-			if m.cursor>0 { m.cursor-- }
-		case "down","j":
-			if m.cursor+1<len(m.db.Tables) { m.cursor++ }
-		case "tab","right","l": m.tab=(m.tab+1)%4
-		case "shift+tab","left","h": m.tab=(m.tab+3)%4
-		case "1","2","3","4": m.tab=int(msg.String()[0]-'1')
-		case "pgup","u": m.detail.HalfViewUp()
-		case "pgdown","d": m.detail.HalfViewDown()
-		case "home": m.detail.GotoTop()
-		case "end": m.detail.GotoBottom()
+		case "q", "ctrl+c":
+			return m, tea.Quit
+		case "up", "k":
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case "down", "j":
+			if m.cursor+1 < len(m.db.Tables) {
+				m.cursor++
+			}
+		case "tab", "right", "l":
+			m.tab = (m.tab + 1) % 4
+		case "shift+tab", "left", "h":
+			m.tab = (m.tab + 3) % 4
+		case "1", "2", "3", "4":
+			m.tab = int(msg.String()[0] - '1')
+		case "pgup", "u":
+			m.detail.HalfViewUp()
+		case "pgdown", "d":
+			m.detail.HalfViewDown()
+		case "home":
+			m.detail.GotoTop()
+		case "end":
+			m.detail.GotoBottom()
 		}
-		if oldCursor!=m.cursor || oldTab!=m.tab { m.refresh(true) }
+		if oldCursor != m.cursor || oldTab != m.tab {
+			m.refresh(true)
+		}
 	}
-	return m,nil
+	return m, nil
 }
 
-func (m model) narrow() bool { return m.width<70 }
-func (m model) listWidth() int { return min(29,max(20,m.width/3)) }
+func (m model) narrow() bool   { return m.width < 70 }
+func (m model) listWidth() int { return min(29, max(20, m.width/3)) }
 func (m model) listHeight() int {
-	if m.narrow() { return min(5,max(1,m.height/4)) }
-	return max(1,m.height-7)
+	if m.narrow() {
+		return min(5, max(1, m.height/4))
+	}
+	return max(1, m.height-7)
 }
 
 func (m *model) refresh(reset bool) {
-	w := m.width-2
-	h := m.height-7
-	if m.narrow() { h-=m.listHeight()+1 } else { w-=m.listWidth()+2 }
-	m.detail.Width=max(1,w)
-	m.detail.Height=max(1,h)
-	content := "No user tables or views found."
-	if len(m.db.Tables)>0 {
-		t:=m.db.Tables[m.cursor]
-		switch m.tab {
-		case 0: content=schema.Columns(t)
-		case 1: content=schema.Relationships(m.db,t.Name)
-		case 2: content=schema.Indexes(t)
-		case 3: content=schema.SafeText(t.DDL)
-		}
-		content=fmt.Sprintf("%s  [%s]\n\n%s",schema.OneLine(t.Name),t.Kind,content)
+	w := m.width - 2
+	h := m.height - 7
+	if m.narrow() {
+		h -= m.listHeight() + 1
+	} else {
+		w -= m.listWidth() + 2
 	}
-	m.detail.SetContent(wrap(content,m.detail.Width))
-	if reset { m.detail.GotoTop() }
+	m.detail.Width = max(1, w)
+	m.detail.Height = max(1, h)
+	content := "No user tables or views found."
+	if len(m.db.Tables) > 0 {
+		t := m.db.Tables[m.cursor]
+		switch m.tab {
+		case 0:
+			content = schema.Columns(t)
+		case 1:
+			content = schema.Relationships(m.db, t.Name)
+		case 2:
+			content = schema.Indexes(t)
+		case 3:
+			content = schema.SafeText(t.DDL)
+		}
+		content = fmt.Sprintf("%s  [%s]\n\n%s", schema.OneLine(t.Name), t.Kind, content)
+	}
+	m.detail.SetContent(wrap(content, m.detail.Width))
+	if reset {
+		m.detail.GotoTop()
+	}
 }
 
 // Hard wrap by terminal cell width; no content is silently clipped horizontally.
 func wrap(s string, width int) string {
 	var b strings.Builder
-	for i,line := range strings.Split(strings.ReplaceAll(s,"\t","    "),"\n") {
-		if i>0 { b.WriteByte('\n') }
-		n:=0
-		for _,r:=range line {
-			rw:=runewidth.RuneWidth(r)
-			if n>0 && n+rw>width { b.WriteByte('\n'); n=0 }
+	for i, line := range strings.Split(strings.ReplaceAll(s, "\t", "    "), "\n") {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		n := 0
+		for _, r := range line {
+			rw := runewidth.RuneWidth(r)
+			if n > 0 && n+rw > width {
+				b.WriteByte('\n')
+				n = 0
+			}
 			b.WriteRune(r)
-			n+=rw
+			n += rw
 		}
 	}
 	return b.String()
 }
 
 func (m model) list() string {
-	width:=m.listWidth()
-	if m.narrow() { width=max(1,m.width-2) }
-	h:=m.listHeight()
-	start:=max(0,m.cursor-h+1)
-	end:=min(len(m.db.Tables),start+h)
-	lines:=make([]string,0,h)
-	for i:=start;i<end;i++ {
-		t:=m.db.Tables[i]
-		prefix:="  "
-		if i==m.cursor { prefix="› " }
-		kind:="T"
-		if t.Kind=="view" { kind="V" }
-		if t.Kind=="virtual" { kind="*"}
-		line:=runewidth.Truncate(prefix+kind+" "+schema.OneLine(t.Name),width,"…")
-		if i==m.cursor { line=selected.Width(width).Render(line) }
-		lines=append(lines,line)
+	width := m.listWidth()
+	if m.narrow() {
+		width = max(1, m.width-2)
 	}
-	if len(lines)==0 { lines=append(lines,muted.Render("(empty)")) }
-	for len(lines)<h { lines=append(lines,"") }
-	return lipgloss.NewStyle().Width(width).Render(strings.Join(lines,"\n"))
+	h := m.listHeight()
+	start := max(0, m.cursor-h+1)
+	end := min(len(m.db.Tables), start+h)
+	lines := make([]string, 0, h)
+	for i := start; i < end; i++ {
+		t := m.db.Tables[i]
+		prefix := "  "
+		if i == m.cursor {
+			prefix = "› "
+		}
+		kind := "T"
+		if t.Kind == "view" || t.Kind == "materialized view" {
+			kind = "V"
+		}
+		if t.Kind == "virtual" {
+			kind = "*"
+		}
+		line := runewidth.Truncate(prefix+kind+" "+schema.OneLine(t.Name), width, "…")
+		if i == m.cursor {
+			line = selected.Width(width).Render(line)
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		lines = append(lines, muted.Render("(empty)"))
+	}
+	for len(lines) < h {
+		lines = append(lines, "")
+	}
+	return lipgloss.NewStyle().Width(width).Render(strings.Join(lines, "\n"))
 }
 
 func (m model) View() string {
-	if m.width<32 || m.height<12 { return "SchemaLens: enlarge terminal (32×12 minimum). q to quit." }
-	cut:=func(s string)string{return runewidth.Truncate(s,m.width-1,"…")}
-	header:=accent.Render(cut("SCHEMALENS  ·  "+schema.OneLine(m.db.Name)+"  ·  READ ONLY"))
-	summary:=muted.Render(cut(schema.Summary(m.db)))
-	names:=[]string{"1 Columns","2 Relations","3 Indexes","4 SQL"}
-	if m.width<48 { names=[]string{"1 Cols","2 Rels","3 Idx","4 SQL"} }
-	for i:=range names { if i==m.tab { names[i]=accent.Render(names[i]) } else { names[i]=muted.Render(names[i]) } }
-	tabs:=strings.Join(names,"  ")
-	body:=m.detail.View()
-	if m.narrow() { body=m.list()+"\n"+body } else {
-		body=lipgloss.JoinHorizontal(lipgloss.Top,m.list(),"  ",body)
+	if m.width < 32 || m.height < 12 {
+		return "SchemaLens: enlarge terminal (32×12 minimum). q to quit."
 	}
-	footer:=muted.Render(cut(fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%",int(m.detail.ScrollPercent()*100))))
-	return strings.Join([]string{header,summary,tabs,"",body,"",footer},"\n")
+	cut := func(s string) string { return runewidth.Truncate(s, m.width-1, "…") }
+	header := accent.Render(cut("SCHEMALENS  ·  " + schema.OneLine(m.db.Engine) + "  ·  " + schema.OneLine(m.db.Name) + "  ·  READ ONLY"))
+	summary := muted.Render(cut(schema.Summary(m.db)))
+	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL"}
+	if m.width < 48 {
+		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL"}
+	}
+	for i := range names {
+		if i == m.tab {
+			names[i] = accent.Render(names[i])
+		} else {
+			names[i] = muted.Render(names[i])
+		}
+	}
+	tabs := strings.Join(names, "  ")
+	body := m.detail.View()
+	if m.narrow() {
+		body = m.list() + "\n" + body
+	} else {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, m.list(), "  ", body)
+	}
+	footer := muted.Render(cut(fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%", int(m.detail.ScrollPercent()*100))))
+	return strings.Join([]string{header, summary, tabs, "", body, "", footer}, "\n")
 }
