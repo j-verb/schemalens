@@ -45,6 +45,8 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 | --- | --- |
 | Up / Down or k / j | Select a table/view |
 | Tab / Shift-Tab | Cycle detail sections |
+| / | Search/filter database objects by name |
+| Enter / Esc (search) | Apply / clear the object filter |
 | 1 / 2 / 3 / 4 / 5 / 6 | Columns / Relations / Indexes / SQL / Architecture / Analysis |
 | a | Toggle current table / database-wide findings (Analysis) |
 | n / p | Next / previous relationship (Architecture) |
@@ -64,6 +66,7 @@ install -Dm755 build/schemalens ~/.local/bin/schemalens
 - JSON output for automation, plain-text report, and interactive terminal UI.
 - Navigable foreign-key architecture diagrams and Mermaid / Graphviz exports.
 - Metadata-only design and index review findings with optional candidate index SQL.
+- Directional schema comparisons, text/JSON exports and interactive diff review.
 
 Existing databases open with SQLite URI `mode=ro`. SchemaLens reads catalog
 metadata, not application rows. A WAL-mode file may require access to its
@@ -85,7 +88,6 @@ added in later versions.
 
 ## Roadmap
 
-- Schema comparison and migration review
 - MySQL and SQL Server adapters
 
 ## PostgreSQL (v0.2.0)
@@ -240,3 +242,51 @@ CREATE INDEX statements are suggestions for review and are never executed
 by SchemaLens. Verify permissions, name collisions, query plans and the cost
 of maintenance/locking before running any candidate manually. No findings
 does not imply an optimal or healthy database design.
+
+## Schema comparison (v0.5.0)
+
+Compare an older schema (before) to a newer schema (after). The first argument
+is the baseline. SQLite databases are opened read-only:
+
+```sh
+./build/schemalens compare old.sqlite new.sqlite
+./build/schemalens compare --tui old.sqlite new.sqlite
+./build/schemalens compare --json old.sqlite new.sqlite > changes.json
+./build/schemalens compare --demo --tui
+```
+
+The comparison screen uses green additions, red removals and amber changes.
+Use Up/Down to select differences, 1–4 to filter All/Added/Removed/Changed,
+u/d to scroll and q to quit. The normal explorer also has bordered panels
+in wide terminals, a structured column display and a / object filter.
+Press Enter to keep the filter and Esc to clear it.
+
+For PostgreSQL, export each environment's catalog with its own connection
+settings and then compare the snapshots offline. SQLite catalog snapshots
+also work. Do not compare different database engines or unrelated schema
+filters.
+
+```sh
+# Configure PG* variables for the baseline database first.
+./build/schemalens --postgres --schema public --json > before.json
+# Configure PG* variables for the target database.
+./build/schemalens --postgres --schema public --json > after.json
+./build/schemalens compare --snapshots --tui before.json after.json
+./build/schemalens compare --snapshots --json before.json after.json > changes.json
+```
+
+The report compares table/view additions and removals, named columns
+(including declaration, order, nullability, default, identity and key
+position), named indexes, grouped foreign-key definitions, and captured
+SQL definitions (including available CHECK/UNIQUE and view definitions).
+Internal PostgreSQL OIDs and physical index column IDs are ignored.
+SQLite names are matched case-insensitively for ASCII; PostgreSQL names
+are matched exactly. Entire added/removed tables are counted once; their
+details include columns and captured DDL. Physical data and row counts are
+not examined. SQL is compared textually, so equivalent formatting changes
+can appear as differences, and structural changes may also change the SQL
+definition. Renames appear as additions/removals; foreign keys sharing the
+same referencing-column tuple are compared as a group. Only metadata
+captured by the adapters is compared, not every possible database object
+or property. No migration SQL is generated or executed. Keep snapshots
+private if schema definitions are sensitive.

@@ -17,7 +17,7 @@ import (
 	"github.com/j-verb/schemalens/internal/tui"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
@@ -27,6 +27,9 @@ func main() {
 }
 
 func run(args []string, out, errOut io.Writer) error {
+	if len(args) > 0 && args[0] == "compare" {
+		return runCompare(args[1:], out, errOut)
+	}
 	fs := flag.NewFlagSet("schemalens", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	demo := fs.Bool("demo", false, "inspect a built-in in-memory example")
@@ -40,7 +43,7 @@ func run(args []string, out, errOut io.Writer) error {
 	analyzeJSON := fs.Bool("analyze-json", false, "export analysis findings as JSON")
 	showVersion := fs.Bool("version", false, "show version")
 	fs.Usage = func() {
-		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] <database.sqlite>\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --demo\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --postgres [--schema public]\n       schemalens --version")
+		fmt.Fprintln(errOut, "Usage: schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] <database.sqlite>\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --demo\n       schemalens [--text | --json | --mermaid | --dot | --analyze | --analyze-json] --postgres [--schema public]\n       schemalens --version\n       schemalens compare --help")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

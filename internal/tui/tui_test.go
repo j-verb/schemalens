@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/j-verb/schemalens/internal/compare"
 	"github.com/j-verb/schemalens/internal/schema"
 )
 
@@ -104,5 +105,54 @@ func TestAnalysisScopeAndWidths(t *testing.T) {
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyDown})
 	if !strings.Contains(m.View(), "order_items") || !strings.Contains(m.View(), "Foreign-key index candidate") {
 		t.Fatal(m.View())
+	}
+}
+
+func TestObjectSearch(t *testing.T) {
+	d, err := schema.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(d)
+	key := func(s string) { m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}) }
+	key("/")
+	key("ord")
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "Filter: ord") || len(m.(model).visible()) != 3 {
+		t.Fatal(m.View())
+	}
+	key("/")
+	key("zzzz")
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !strings.Contains(m.View(), "No matching objects") {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if len(m.(model).visible()) != 5 {
+		t.Fatal(m.View())
+	}
+}
+
+func TestComparisonView(t *testing.T) {
+	a, b, err := compare.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := compare.Compare(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewComparison(r)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("3")})
+	if len(m.(comparisonModel).visible()) != 2 || !strings.Contains(m.View(), "REMOVED") {
+		t.Fatal(m.View())
+	}
+	for _, w := range []int{32, 45, 60, 80, 110} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 25})
+		for _, line := range strings.Split(m.View(), "\n") {
+			if lipgloss.Width(line) > w {
+				t.Fatalf("width %d overflow %d: %q", w, lipgloss.Width(line), line)
+			}
+		}
 	}
 }

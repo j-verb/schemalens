@@ -12,7 +12,7 @@ import (
 func (m model) analysisView(width int) string {
 	report := m.review
 	scope := "All objects"
-	scoped := !m.allFindings && len(m.db.Tables) > 0
+	scoped := !m.allFindings && m.cursor >= 0 && len(m.db.Tables) > 0
 	if scoped {
 		scope = schema.OneLine(m.db.Tables[m.cursor].Name)
 		report = m.review.ForTable(m.db.Tables[m.cursor].Name)
