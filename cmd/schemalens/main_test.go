@@ -1,0 +1,29 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/j-verb/schemalens/internal/schema"
+)
+
+func TestDemoJSON(t *testing.T) {
+	var out,errOut bytes.Buffer
+	if err:=run([]string{"--demo","--json"},&out,&errOut); err!=nil { t.Fatal(err) }
+	var d schema.Database
+	if err:=json.Unmarshal(out.Bytes(),&d); err!=nil { t.Fatal(err) }
+	if len(d.Tables)!=5 { t.Fatalf("unexpected objects: %d",len(d.Tables)) }
+}
+
+func TestDemoText(t *testing.T) {
+	var out,errOut bytes.Buffer
+	if err:=run([]string{"--demo","--text"},&out,&errOut); err!=nil { t.Fatal(err) }
+	if !strings.Contains(out.String(),"orders.customer_id → customers.customer_id") { t.Fatal(out.String()) }
+}
+
+func TestConflictingFlags(t *testing.T) {
+	var out,errOut bytes.Buffer
+	if err:=run([]string{"--demo","--text","--json"},&out,&errOut); err==nil { t.Fatal("expected error") }
+}
