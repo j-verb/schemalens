@@ -45,7 +45,7 @@ func (m model) analysisView(width int) string {
 			b.WriteString("\n\n" + accent.Render(wrapReview("Candidate SQL (review only):", width)) + "\n")
 			// Keep SQL text intact rather than collapsing whitespace inside
 			// quoted identifiers. Use CLI output for copyable statements.
-			b.WriteString(wrap(schema.OneLine(f.CandidateSQL), width))
+			b.WriteString(codePanel(schema.OneLine(f.CandidateSQL), width))
 		}
 	}
 	return b.String()

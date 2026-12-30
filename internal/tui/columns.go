@@ -42,7 +42,13 @@ func columnTable(t schema.Table, width int) string {
 			if i < len(attrs) {
 				a = attrs[i]
 			}
-			b.WriteString("\n" + padCells(n, nameWidth) + "  " + padCells(ty, typeWidth) + "  " + a)
+			style := muted
+			if c.PrimaryKey > 0 {
+				style = keyPrimary
+			} else if strings.HasPrefix(flags, "[FK") {
+				style = keyForeign
+			}
+			b.WriteString("\n" + padCells(n, nameWidth) + "  " + sqlInk.Render(padCells(ty, typeWidth)) + "  " + style.Render(a))
 		}
 	}
 	if len(t.Columns) == 0 {

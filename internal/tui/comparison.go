@@ -12,11 +12,10 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-var removedStyle = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#B42318", Dark: "#F28B82"}).Bold(true)
-
 type comparisonModel struct {
 	report                compare.Report
 	filter                string
+	help                  bool
 	cursor, width, height int
 	detail                viewport.Model
 }
@@ -43,21 +42,33 @@ func (m comparisonModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width, m.height = msg.Width, msg.Height
 		m.refresh()
 	case tea.KeyMsg:
-		old, filter := m.cursor, m.filter
+		old, filter, oldHelp := m.cursor, m.filter, m.help
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "?":
+			m.help = !m.help
+		case "esc":
+			if m.help {
+				m.help = false
+			} else {
+				m.filter = ""
+			}
 		case "up", "k":
 			m.cursor = max(0, m.cursor-1)
 		case "down", "j":
 			m.cursor = min(max(0, len(m.visible())-1), m.cursor+1)
 		case "1":
+			m.help = false
 			m.filter = ""
 		case "2":
+			m.help = false
 			m.filter = compare.Added
 		case "3":
+			m.help = false
 			m.filter = compare.Removed
 		case "4":
+			m.help = false
 			m.filter = compare.Changed
 		case "pgup", "u":
 			m.detail.HalfViewUp()
@@ -71,45 +82,72 @@ func (m comparisonModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if filter != m.filter {
 			m.cursor = 0
 		}
-		if old != m.cursor || filter != m.filter {
+		if old != m.cursor || filter != m.filter || oldHelp != m.help {
 			m.refresh()
 		}
 	}
 	return m, nil
 }
-func (m comparisonModel) wide() bool { return m.width >= 75 }
+func (m comparisonModel) compact() bool { return m.width < 45 || m.height < 18 }
+func (m comparisonModel) wide() bool    { return !m.compact() && m.width >= 78 }
 func (m comparisonModel) listWidth() int {
 	if m.wide() {
-		return min(36, max(24, m.width/3))
+		return min(42, max(27, m.width*36/100)) - 4
 	}
-	return max(1, m.width-2)
+	if m.compact() {
+		return max(1, m.width)
+	}
+	return max(1, m.width-4)
 }
 func (m comparisonModel) listHeight() int {
 	if m.wide() {
-		return max(1, m.height-9)
+		return max(1, m.height-7)
 	}
-	return min(4, max(1, m.height/4))
+	available := m.height - 9
+	if m.compact() {
+		available = m.height - 7
+	}
+	return max(1, min(4, available/3))
 }
 func (m *comparisonModel) refresh() {
-	w, h := m.width-2, m.height-8
+	w, h := m.listWidth(), max(1, m.height-9-m.listHeight())
 	if m.wide() {
-		w = m.width - m.listWidth() - 5
+		w = m.width - m.listWidth() - 9
 		h = m.listHeight()
-	} else {
-		h -= m.listHeight()
+	} else if m.compact() {
+		h = max(1, m.height-7-m.listHeight())
 	}
 	m.detail.Width = max(1, w)
 	m.detail.Height = max(1, h)
+	if m.help {
+		m.detail.SetContent(helpText(m.detail.Width, true))
+		m.detail.GotoTop()
+		return
+	}
 	ids := m.visible()
 	content := "No changes in this filter."
 	if len(ids) > 0 {
 		c := m.report.Changes[ids[m.cursor]]
-		content = changeStyle(c.Kind).Render(wrapReview(strings.ToUpper(c.Kind)+" · "+c.Object, m.detail.Width)) + "\n" + accent.Render(wrapReview(schema.OneLine(c.Table)+" · "+schema.OneLine(c.Name), m.detail.Width)) + "\n\n"
-		if c.Kind != compare.Added {
-			content += removedStyle.Render("Before") + "\n" + wrap(schema.SafeText(c.Before), m.detail.Width) + "\n\n"
+		content = changeStyle(c.Kind).Render(wrapReview(strings.ToUpper(c.Kind)+" · "+c.Object, m.detail.Width)) + "\n" + sqlInk.Render(wrapReview(schema.OneLine(c.Table)+" · "+schema.OneLine(c.Name), m.detail.Width)) + "\n\n"
+		side := func(text string, width int) string {
+			if c.Object == "SQL definition" {
+				return codePanel(schema.SafeText(text), width)
+			}
+			return wrap(schema.SafeText(text), width)
 		}
-		if c.Kind != compare.Removed {
-			content += keyForeign.Render("After") + "\n" + wrap(schema.SafeText(c.After), m.detail.Width)
+		if c.Kind == compare.Changed && m.detail.Width >= 62 {
+			a := (m.detail.Width - 3) / 2
+			b := m.detail.Width - 3 - a
+			old := removedStyle.Render("Before") + "\n" + side(c.Before, a)
+			new := keyForeign.Render("After") + "\n" + side(c.After, b)
+			content += lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(a).Render(old), "   ", lipgloss.NewStyle().Width(b).Render(new))
+		} else {
+			if c.Kind != compare.Added {
+				content += removedStyle.Render("Before") + "\n" + side(c.Before, m.detail.Width) + "\n\n"
+			}
+			if c.Kind != compare.Removed {
+				content += keyForeign.Render("After") + "\n" + side(c.After, m.detail.Width)
+			}
 		}
 	}
 	m.detail.SetContent(content)
@@ -158,39 +196,41 @@ func (m comparisonModel) list() string {
 	}
 	return lipgloss.NewStyle().Width(w).Render(strings.Join(lines, "\n"))
 }
-func pane(s string, w int, focused bool) string {
-	color := lipgloss.AdaptiveColor{Light: "#A1A9B3", Dark: "#465569"}
-	if focused {
-		color = lipgloss.AdaptiveColor{Light: "#245C9C", Dark: "#91C5F4"}
-	}
-	return lipgloss.NewStyle().Width(max(1, w)).Border(lipgloss.RoundedBorder()).BorderForeground(color).Render(s)
-}
 func (m comparisonModel) View() string {
 	if m.width < 32 || m.height < 12 {
 		return "SchemaLens: enlarge terminal (32×12 minimum). q to quit."
 	}
-	cut := func(s string) string { return runewidth.Truncate(s, m.width-1, "…") }
-	header := accent.Render(cut("SCHEMALENS · COMPARISON · " + schema.OneLine(m.report.Engine)))
-	label := muted.Render(cut(schema.OneLine(m.report.Before) + " → " + schema.OneLine(m.report.After)))
+	w := m.width
+	header := accent.Render("SchemaLens") + "  " + sqlInk.Render(schema.OneLine(m.report.Engine)) + "  " + muted.Render("Schema comparison")
+	label := muted.Render(schema.OneLine(m.report.Before) + " → " + schema.OneLine(m.report.After))
 	summary := keyForeign.Render(fmt.Sprintf("+%d added", m.report.Added)) + "  " + removedStyle.Render(fmt.Sprintf("−%d removed", m.report.Removed)) + "  " + keyPrimary.Render(fmt.Sprintf("~%d changed", m.report.Changed))
-	if m.width < 45 {
-		summary = cut(compare.Summary(m.report))
+	if w < 45 {
+		summary = compare.Summary(m.report)
 	}
-	filters := []string{"1 All", "2 Added", "3 Removed", "4 Changed"}
+	labels := []string{"1 All", "2 Added", "3 Removed", "4 Changed"}
 	keys := []string{"", compare.Added, compare.Removed, compare.Changed}
-	if m.width < 40 {
-		filters = []string{"1 All", "2 +", "3 −", "4 ~"}
+	if w < 40 {
+		labels = []string{"1 All", "2 +", "3 −", "4 ~"}
 	}
-	for i := range filters {
-		if m.filter == keys[i] {
-			filters[i] = accent.Render(filters[i])
-		} else {
-			filters[i] = muted.Render(filters[i])
+	active := 0
+	for i, k := range keys {
+		if m.filter == k {
+			active = i
 		}
 	}
-	body := m.list() + "\n" + m.detail.View()
-	if m.wide() {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, pane(m.list(), m.listWidth(), false), " ", pane(m.detail.View(), m.detail.Width, true))
+	left := themePanel(positionLabel("Changes", m.cursor, len(m.visible())), m.list(), m.listWidth(), m.listHeight(), m.compact())
+	title := "Before / after"
+	if m.help {
+		title = "Keyboard shortcuts"
 	}
-	return strings.Join([]string{header, label, summary, strings.Join(filters, "  "), body, muted.Render(cut("↑↓ changes  1–4 filter  u/d scroll  q quit"))}, "\n")
+	right := themePanel(title, m.detail.View(), m.detail.Width, m.detail.Height, m.compact())
+	body := left + "\n" + right
+	if m.wide() {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
+	}
+	footer := "↑↓ changes · 1–4 filter · u/d scroll · ? help · q quit"
+	if m.help {
+		footer = "Esc / ? close shortcuts · u/d scroll · q quit"
+	}
+	return strings.Join([]string{fitLine(header, w), fitLine(label, w), fitLine(summary, w), fitLine(themeTabs(labels, active, w), w), body, fitLine(muted.Render(footer), w)}, "\n")
 }

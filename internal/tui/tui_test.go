@@ -156,3 +156,74 @@ func TestComparisonView(t *testing.T) {
 		}
 	}
 }
+
+func TestThemeGeometryAndHelp(t *testing.T) {
+	d, err := schema.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(d)
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	if !strings.Contains(m.View(), "Keyboard shortcuts") {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if strings.Contains(m.View(), "Keyboard shortcuts") {
+		t.Fatal(m.View())
+	}
+	for _, size := range [][2]int{{32, 12}, {45, 18}, {52, 20}, {77, 25}, {78, 18}, {110, 30}, {150, 40}} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		for _, tab := range []string{"1", "2", "3", "4", "5", "6"} {
+			m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(tab)})
+			lines := strings.Split(m.View(), "\n")
+			if len(lines) > size[1] {
+				t.Fatalf("%v tab %s height overflow: %d", size, tab, len(lines))
+			}
+			for _, line := range lines {
+				if lipgloss.Width(line) > size[0] {
+					t.Fatalf("%v tab %s width overflow: %d %q", size, tab, lipgloss.Width(line), line)
+				}
+			}
+		}
+	}
+}
+
+func TestComparisonSideBySideAndHelp(t *testing.T) {
+	a, b, err := compare.Demo(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := compare.Compare(a, b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewComparison(r)
+	m, _ = m.Update(tea.WindowSizeMsg{Width: 130, Height: 30})
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("4")})
+	aligned := false
+	for _, line := range strings.Split(m.View(), "\n") {
+		if strings.Contains(line, "Before") && strings.Contains(line, "After") {
+			aligned = true
+		}
+	}
+	if !aligned {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("?")})
+	if !strings.Contains(m.View(), "Keyboard shortcuts") {
+		t.Fatal(m.View())
+	}
+	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	for _, size := range [][2]int{{32, 12}, {45, 18}, {60, 25}, {78, 18}, {130, 30}} {
+		m, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		lines := strings.Split(m.View(), "\n")
+		if len(lines) > size[1] {
+			t.Fatalf("%v height overflow: %d", size, len(lines))
+		}
+		for _, line := range lines {
+			if lipgloss.Width(line) > size[0] {
+				t.Fatalf("%v width overflow: %d %q", size, lipgloss.Width(line), line)
+			}
+		}
+	}
+}

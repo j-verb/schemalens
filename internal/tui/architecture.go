@@ -10,11 +10,6 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-var (
-	keyPrimary = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#80520A", Dark: "#E5B86C"}).Bold(true)
-	keyForeign = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#126C46", Dark: "#8FD6AF"}).Bold(true)
-)
-
 func (m model) architectureView(width int) string {
 	node := m.graph.Nodes[m.cursor]
 	links := m.graph.Adjacent(m.cursor)
@@ -88,9 +83,9 @@ func entityCard(n architecture.Entity, width int, focused bool) string {
 	if len(n.Keys) == 0 && n.TableIndex >= 0 {
 		lines = append(lines, muted.Render(fit("No PK/FK columns")))
 	}
-	base := lipgloss.NewStyle().Width(contentWidth).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.AdaptiveColor{Light: "#A1A9B3", Dark: "#465569"})
+	base := lipgloss.NewStyle().Width(contentWidth).Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.AdaptiveColor{Light: "#A7B5BC", Dark: "#405261"})
 	if focused {
-		base = base.BorderForeground(lipgloss.AdaptiveColor{Light: "#245C9C", Dark: "#91C5F4"})
+		base = base.BorderForeground(lipgloss.AdaptiveColor{Light: "#087853", Dark: "#54D6A1"})
 	}
 	return base.Render(strings.Join(lines, "\n"))
 }

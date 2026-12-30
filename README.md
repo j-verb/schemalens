@@ -290,3 +290,19 @@ same referencing-column tuple are compared as a group. Only metadata
 captured by the adapters is compared, not every possible database object
 or property. No migration SQL is generated or executed. Keep snapshots
 private if schema definitions are sensitive.
+
+## Interface refresh (v0.5.1)
+
+SchemaLens now uses the visual palette of its companion Codelex: emerald
+section headings and active tabs, slate borders, blue selected rows, purple
+SQL accents, amber primary-key/review indicators and shaded SQL code blocks.
+The layout includes labeled panels, a search field and object position
+counts. Wide terminals keep objects and details side by side; narrow panes
+stack them and very small panes use a compact layout.
+
+Press **?** to open contextual keyboard shortcuts in the explorer or compare
+screen; press ? or Esc to close them. SQL blocks are visually wrapped in the
+terminal—use the CLI's text/JSON output for copying long statements.
+Changed comparison entries show Before and After side by side when the
+detail pane is wide enough, and stack otherwise. Existing commands and
+database adapters are unchanged.

@@ -14,12 +14,6 @@ import (
 	"github.com/mattn/go-runewidth"
 )
 
-var (
-	accent   = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#245C9C", Dark: "#91C5F4"}).Bold(true)
-	muted    = lipgloss.NewStyle().Foreground(lipgloss.AdaptiveColor{Light: "#525B66", Dark: "#A0AAB8"})
-	selected = lipgloss.NewStyle().Foreground(lipgloss.Color("#FFFFFF")).Background(lipgloss.Color("#285A86")).Bold(true)
-)
-
 type model struct {
 	db                         schema.Database
 	graph                      architecture.Graph
@@ -27,6 +21,7 @@ type model struct {
 	allFindings                bool
 	query                      string
 	searching                  bool
+	help                       bool
 	edge                       int
 	cursor, tab, width, height int
 	detail                     viewport.Model
@@ -73,14 +68,22 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.refresh(true)
 			return m, nil
 		}
-		oldCursor, oldTab, oldEdge, oldScope, oldQuery := m.cursor, m.tab, m.edge, m.allFindings, m.query
+		oldCursor, oldTab, oldEdge, oldScope, oldQuery, oldHelp := m.cursor, m.tab, m.edge, m.allFindings, m.query, m.help
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "?":
+			m.help = !m.help
 		case "/":
+			m.help = false
 			m.searching = true
+			m.refresh(true)
 			return m, nil
 		case "esc":
+			if m.help {
+				m.help = false
+				break
+			}
 			m.query = ""
 			m.syncCursor()
 		case "up", "k":
@@ -92,6 +95,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "shift+tab", "left", "h":
 			m.tab = (m.tab + 5) % 6
 		case "1", "2", "3", "4", "5", "6":
+			m.help = false
 			m.tab = int(msg.String()[0] - '1')
 		case "n", "p", "enter":
 			if m.tab == 4 && m.cursor >= 0 && m.cursor < len(m.db.Tables) {
@@ -129,7 +133,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if oldCursor != m.cursor || oldTab != m.tab {
 			m.edge = 0
 		}
-		if oldCursor != m.cursor || oldTab != m.tab || oldEdge != m.edge || oldScope != m.allFindings || oldQuery != m.query {
+		if oldCursor != m.cursor || oldTab != m.tab || oldEdge != m.edge || oldScope != m.allFindings || oldQuery != m.query || oldHelp != m.help {
 			m.refresh(true)
 		}
 	}
@@ -174,26 +178,44 @@ func (m *model) move(delta int) {
 	}
 	m.cursor = ids[0]
 }
-func (m model) narrow() bool   { return m.width < 70 }
-func (m model) listWidth() int { return min(29, max(20, m.width/3)) }
-func (m model) listHeight() int {
-	if m.narrow() {
-		return min(5, max(1, m.height/4))
+func (m model) compact() bool { return m.width < 45 || m.height < 18 }
+func (m model) narrow() bool  { return m.compact() || m.width < 78 }
+func (m model) listWidth() int {
+	if !m.narrow() {
+		return min(42, max(27, m.width*36/100)) - 4
 	}
-	return max(1, m.height-9)
+	if m.compact() {
+		return max(1, m.width)
+	}
+	return max(1, m.width-4)
 }
-
+func (m model) listHeight() int {
+	if !m.narrow() {
+		return max(1, m.height-9)
+	}
+	available := m.height - 11
+	if m.compact() {
+		available = m.height - 7
+	}
+	return max(1, min(4, available/3))
+}
 func (m *model) refresh(reset bool) {
-	w := m.width - 2
-	h := m.height - 8
-	if m.narrow() {
-		h -= m.listHeight() + 1
-	} else {
-		w = m.width - m.listWidth() - 5
+	w, h := m.listWidth(), max(1, m.height-11-m.listHeight())
+	if !m.narrow() {
+		w = m.width - m.listWidth() - 9
 		h = m.listHeight()
+	} else if m.compact() {
+		h = max(1, m.height-7-m.listHeight())
 	}
 	m.detail.Width = max(1, w)
 	m.detail.Height = max(1, h)
+	if m.help {
+		m.detail.SetContent(helpText(m.detail.Width, false))
+		if reset {
+			m.detail.GotoTop()
+		}
+		return
+	}
 	if m.cursor < 0 && !(m.tab == 5 && m.allFindings) {
 		m.detail.SetContent(wrapReview("No matching objects. Press Esc to clear search.", m.detail.Width))
 		if reset {
@@ -226,14 +248,14 @@ func (m *model) refresh(reset bool) {
 		case 2:
 			content = schema.Indexes(t)
 		case 3:
-			content = schema.SafeText(t.DDL)
+			content = codePanel(schema.SafeText(t.DDL), m.detail.Width)
 		}
 		content = fmt.Sprintf("%s\n\n%s", wrapReview(schema.OneLine(t.Name)+" ["+t.Kind+"]", m.detail.Width), content)
 	}
 	if m.tab == 0 {
 		m.detail.SetContent(content)
 	} else if m.tab == 3 {
-		m.detail.SetContent(wrap(content, m.detail.Width))
+		m.detail.SetContent(content)
 	} else {
 		m.detail.SetContent(wrapReview(content, m.detail.Width))
 	}
@@ -265,9 +287,7 @@ func wrap(s string, width int) string {
 
 func (m model) list() string {
 	width := m.listWidth()
-	if m.narrow() {
-		width = max(1, m.width-2)
-	}
+
 	h := m.listHeight()
 	ids := m.visible()
 	pos := 0
@@ -292,9 +312,10 @@ func (m model) list() string {
 		if t.Kind == "virtual" {
 			kind = "*"
 		}
-		line := runewidth.Truncate(prefix+kind+" "+schema.OneLine(t.Name), width, "…")
+		name := runewidth.Truncate(schema.OneLine(t.Name), max(1, width-4), "…")
+		line := prefix + sqlInk.Render(kind) + " " + name
 		if i == m.cursor {
-			line = selected.Width(width).Render(line)
+			line = selected.Width(width).Render(prefix + kind + " " + name)
 		}
 		lines = append(lines, line)
 	}
@@ -311,43 +332,59 @@ func (m model) View() string {
 	if m.width < 32 || m.height < 12 {
 		return "SchemaLens: enlarge terminal (32×12 minimum). q to quit."
 	}
-	cut := func(s string) string { return runewidth.Truncate(s, m.width-1, "…") }
-	header := accent.Render(cut("SCHEMALENS  ·  " + schema.OneLine(m.db.Engine) + "  ·  " + schema.OneLine(m.db.Name) + "  ·  READ ONLY"))
-	summary := muted.Render(cut(schema.Summary(m.db)))
-	names := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL", "5 Architecture", "6 Analysis"}
-	if m.width < 73 {
-		names = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL", "5 Arch", "6 Analyze"}
+	w := m.width
+	header := accent.Render("SchemaLens") + "  " + sqlInk.Render(schema.OneLine(m.db.Engine)) + "  " + muted.Render(schema.OneLine(m.db.Name)+" · read only")
+	summary := muted.Render(schema.Summary(m.db))
+	labels := []string{"1 Columns", "2 Relations", "3 Indexes", "4 SQL", "5 Architecture", "6 Analysis"}
+	titles := []string{"Columns", "Relations", "Indexes", "SQL definition", "Architecture", "Analysis"}
+	if w < 86 {
+		labels = []string{"1 Cols", "2 Rels", "3 Idx", "4 SQL", "5 Arch", "6 Analyze"}
 	}
-	if m.width < 51 {
-		names = []string{"1 C", "2 R", "3 I", "4 Q", "5 A", "6 R"}
+	if w < 50 {
+		labels = []string{"1 C", "2 R", "3 I", "4 Q", "5 A", "6 R"}
 	}
-	for i := range names {
-		if i == m.tab {
-			names[i] = accent.Render(names[i])
-		} else {
-			names[i] = muted.Render(names[i])
-		}
-	}
-	tabs := strings.Join(names, "  ")
-	body := m.detail.View()
-	if m.narrow() {
-		body = m.list() + "\n" + body
-	} else {
-		body = lipgloss.JoinHorizontal(lipgloss.Top, pane(m.list(), m.listWidth(), false), " ", pane(body, m.detail.Width, true))
-	}
-	footerText := fmt.Sprintf("↑↓ tables  Tab sections  u/d scroll  q quit  ·  %d%%", int(m.detail.ScrollPercent()*100))
-	if m.tab == 4 {
-		footerText = "n/p links  Enter open  ↑↓ tables  u/d scroll  q quit"
-	}
-	if m.tab == 5 {
-		footerText = "a scope  ↑↓ tables  u/d scroll  Tab sections  q quit"
-	}
-	footer := muted.Render(cut(footerText))
-	search := fmt.Sprintf("Objects %d/%d · / search", len(m.visible()), len(m.db.Tables))
+	tabs := themeTabs(labels, m.tab, w)
+	search := "/ search objects"
 	if m.searching {
 		search = "Search: " + schema.OneLine(m.query) + "▏ · Enter apply · Esc clear"
 	} else if m.query != "" {
 		search = fmt.Sprintf("Filter: %s · %d/%d · Esc clear", schema.OneLine(m.query), len(m.visible()), len(m.db.Tables))
 	}
-	return strings.Join([]string{header, summary, tabs, muted.Render(cut(search)), body, footer}, "\n")
+	search = fitLine(muted.Render(runewidth.Truncate(search, max(1, w-4), "…")), max(1, w-4))
+	if m.compact() {
+		search = fitLine(search, w)
+	} else {
+		search = themePanel("Search", search, w-4, 1, false)
+	}
+	ids := m.visible()
+	pos := 0
+	for i, id := range ids {
+		if id == m.cursor {
+			pos = i
+		}
+	}
+	left := themePanel(positionLabel("Objects", pos, len(ids)), m.list(), m.listWidth(), m.listHeight(), m.compact())
+	title := titles[m.tab]
+	if m.help {
+		title = "Keyboard shortcuts"
+	}
+	right := themePanel(title, m.detail.View(), m.detail.Width, m.detail.Height, m.compact())
+	body := left + "\n" + right
+	if !m.narrow() {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
+	}
+	footer := "↑↓ tables · Tab sections · / search · u/d scroll · ? help · q quit"
+	if m.tab == 4 {
+		footer = "n/p links · Enter open · ↑↓ tables · u/d scroll · ? help · q"
+	}
+	if m.tab == 5 {
+		footer = "a scope · ↑↓ tables · u/d scroll · ? help · q"
+	}
+	if m.help {
+		footer = "Esc / ? close shortcuts · u/d scroll · q quit"
+	}
+	if w < 60 && !m.help {
+		footer = "? help · ↑↓ · Tab · / search · q"
+	}
+	return strings.Join([]string{fitLine(header, w), fitLine(summary, w), fitLine(tabs, w), search, body, fitLine(muted.Render(footer), w)}, "\n")
 }
