@@ -1,3 +1,4 @@
+<img width="1007" height="545" alt="schemalens" src="https://github.com/user-attachments/assets/e9c9dfff-5d9d-4339-847b-0fd4027a18cf" />
 # SchemaLens
 
 A read-only terminal explorer for relational database architecture. Inspect
@@ -37,6 +38,8 @@ Optional installation:
 
 ```sh
 install -Dm755 build/schemalens ~/.local/bin/schemalens
+<img width="1007" height="545" alt="schemalens" src="https://github.com/user-attachments/assets/d6d96262-10d5-4404-85fd-6de249f3678a" />
+
 ```
 
 ## Navigation
